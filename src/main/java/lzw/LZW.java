@@ -1,67 +1,96 @@
-import java.util.*;
+package lzw;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 
 public class LZW {
-    /** Compress a string to a list of output symbols. */
-    public static List<Integer> compress(String uncompressed) {
-        // Build the dictionary.
-        int dictSize = 256;
-        Map<String,Integer> dictionary = new HashMap<String,Integer>();
-        for (int i = 0; i < 256; i++)
-            dictionary.put("" + (char)i, i);
+    private static final int FIRST_NEW_CODE = 256;
 
-        String w = "";
-        List<Integer> result = new ArrayList<Integer>();
-        for (char c : uncompressed.toCharArray()) {
-            String wc = w + c;
-            if (dictionary.containsKey(wc))
-                w = wc;
-            else {
-                result.add(dictionary.get(w));
-                // Add wc to the dictionary.
-                dictionary.put(wc, dictSize++);
-                w = "" + c;
+    public static List<Integer> compress(String input) {
+        // Compression dictionary: phrase -> code
+        Map<String, Integer> dictionary = new HashMap<>();
+        for (int code = 0; code < FIRST_NEW_CODE; code++) {
+            dictionary.put(String.valueOf((char) code), code);
+        }
+
+        List<Integer> codes = new ArrayList<>();
+        int nextCode = FIRST_NEW_CODE;
+        String phrase = "";
+
+        for (char character : input.toCharArray()) {
+            if (character >= FIRST_NEW_CODE) {
+                throw new IllegalArgumentException("Use characters in the range 0–255.");
+            }
+
+            String longerPhrase = phrase + character;
+
+            if (dictionary.containsKey(longerPhrase)) {
+                phrase = longerPhrase;
+            } else {
+                codes.add(dictionary.get(phrase));
+                dictionary.put(longerPhrase, nextCode);
+                nextCode++;
+                phrase = String.valueOf(character);
             }
         }
 
-        // Output the code for w.
-        if (!w.equals(""))
-            result.add(dictionary.get(w));
-        return result;
+        // Output the final phrase when the input ends.
+        if (!phrase.isEmpty()) {
+            codes.add(dictionary.get(phrase));
+        }
+
+        return codes;
     }
 
-    /** Decompress a list of output ks to a string. */
-    public static String decompress(List<Integer> compressed) {
-        // Build the dictionary.
-        int dictSize = 256;
-        Map<Integer,String> dictionary = new HashMap<Integer,String>();
-        for (int i = 0; i < 256; i++)
-            dictionary.put(i, "" + (char)i);
-
-        String w = "" + (char)(int)compressed.remove(0);
-        StringBuffer result = new StringBuffer(w);
-        for (int k : compressed) {
-            String entry;
-            if (dictionary.containsKey(k))
-                entry = dictionary.get(k);
-            else if (k == dictSize)
-                entry = w + w.charAt(0);
-            else
-                throw new IllegalArgumentException("Bad compressed k: " + k);
-
-            result.append(entry);
-
-            // Add w+entry[0] to the dictionary.
-            dictionary.put(dictSize++, w + entry.charAt(0));
-
-            w = entry;
+    public static String decompress(List<Integer> codes) {
+        if (codes.isEmpty()) {
+            return "";
         }
-        return result.toString();
+
+        // Decompression dictionary: code -> phrase
+        Map<Integer, String> dictionary = new HashMap<>();
+        for (int code = 0; code < FIRST_NEW_CODE; code++) {
+            dictionary.put(code, String.valueOf((char) code));
+        }
+
+        int nextCode = FIRST_NEW_CODE;
+        String previousPhrase = dictionary.get(codes.getFirst());
+        if (previousPhrase == null) {
+            throw new IllegalArgumentException("Invalid first LZW code.");
+        }
+
+        StringBuilder output = new StringBuilder(previousPhrase);
+
+        for (int index = 1; index < codes.size(); index++) {
+            int code = codes.get(index);
+            String phrase = dictionary.get(code);
+
+            if (phrase == null) {
+                if (code != nextCode) {
+                    throw new IllegalArgumentException("Invalid LZW code: " + code);
+                }
+
+                // Special case: the encoder has just created this entry.
+                phrase = previousPhrase + previousPhrase.charAt(0);
+            }
+
+            output.append(phrase);
+            dictionary.put(nextCode, previousPhrase + phrase.charAt(0));
+            nextCode++;
+            previousPhrase = phrase;
+        }
+
+        return output.toString();
     }
 
     public static void main(String[] args) {
-        List<Integer> compressed = compress("TOBEORNOTTOBEORTOBEORNOT");
-        System.out.println(compressed);
-        String decompressed = decompress(compressed);
-        System.out.println(decompressed);
+        String original = "ABABABA";
+        List<Integer> codes = compress(original);
+
+        System.out.println("Original: " + original);
+        System.out.println("LZW codes: " + codes);
+        System.out.println("Decoded: " + decompress(codes));
     }
 }
